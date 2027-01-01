@@ -30,6 +30,10 @@ Snooze state and the notification clear only after that connection. A refused wr
 
 The master control reflects the pre-snooze grayscale state and is locked until the user resolves the permission callout.
 
+## Full stop
+
+Because turning the Home master switch OFF leaves the Accessibility service running for Auto-snooze, **Setup** provides a **Full Stop** action whenever the service, management, or a snooze recovery is active. Full Stop cancels any pending snooze notification, turns management off, restores saved Color correction if Graycie owns it, and disables only Graycie's Accessibility service (falling back to `disableSelf()` if secure settings cannot edit the list while connected). Graycie stays completely stopped with no recovery notification until the user explicitly re-enables Accessibility.
+
 ## Runtime states
 
 ```text

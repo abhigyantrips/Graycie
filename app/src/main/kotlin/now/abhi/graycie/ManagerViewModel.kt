@@ -107,6 +107,12 @@ class ManagerViewModel internal constructor(
     fun openSafely(packageName: String) = mutate { controller.openSafely(packageName) }
     fun resumeFromSnooze() = mutate { controller.resumeFromSnooze() }
 
+    fun fullStop(): Boolean {
+        var stopped = false
+        mutate { stopped = controller.fullStop() }
+        return stopped && controller.snapshots.value.error == null
+    }
+
     fun clearTransientError() = _uiState.update { it.copy(transientError = null) }
 
     private fun mutate(block: () -> Unit) {

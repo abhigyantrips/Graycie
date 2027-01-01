@@ -1,8 +1,9 @@
 package now.abhi.graycie
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.annotation.SuppressLint
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
@@ -16,6 +17,7 @@ import android.view.accessibility.AccessibilityManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.lang.ref.WeakReference
 
 data class ManagerSnapshot(
     val applicationId: String,
@@ -33,6 +35,7 @@ data class ManagerSnapshot(
     val notificationReady: Boolean = false,
 ) {
     val ready: Boolean get() = permissionGranted && serviceEnabled
+    val canFullStop: Boolean get() = serviceEnabled || managerEnabled || snoozedForPackage != null
     val adbCommand: String
         get() = "adb shell pm grant $applicationId android.permission.WRITE_SECURE_SETTINGS"
 }
@@ -45,6 +48,7 @@ interface ManagerStateSource {
     fun setSnoozePackages(packages: Set<String>) = Unit
     fun openSafely(packageName: String) = Unit
     fun resumeFromSnooze() = Unit
+    fun fullStop(): Boolean = false
     fun refreshPrerequisites()
 }
 
@@ -77,6 +81,7 @@ class ManagerController private constructor(private val context: Context) : Mana
     private val notifications = SnoozeNotificationManager(context)
     private val handler = Handler(Looper.getMainLooper())
     private var transitionStatus: ManagerStatus? = null
+    private var activeService: WeakReference<AccessibilityService>? = null
 
     val engine = PolicyEngine(context.packageName, object : StateStore {
         override fun read() = ManagerState(
@@ -179,6 +184,18 @@ class ManagerController private constructor(private val context: Context) : Mana
         publishState()
     }
 
+    override fun fullStop(): Boolean {
+        var stopped = false
+        onMain {
+            handler.removeCallbacksAndMessages(RESUME_TOKEN)
+            val service = activeService?.get()
+            val disableSelf: (() -> Unit)? = service?.let { active -> { active.disableSelf() } }
+            stopped = snooze.fullStop(serviceEnabled = isServiceEnabled(), disableSelf = disableSelf)
+            publishState()
+        }
+        return stopped
+    }
+
     fun automaticSnooze(packageName: String, disableSelf: () -> Unit): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper())
         // Window events are frequent, so non-candidates are rejected with the in-memory
@@ -188,14 +205,16 @@ class ManagerController private constructor(private val context: Context) : Mana
         return snooze.automatic(packageName, disableSelf).also { publishState() }
     }
 
-    fun onServiceConnected() {
+    fun onServiceConnected(service: AccessibilityService? = null) {
+        if (service != null) activeService = WeakReference(service)
         handler.removeCallbacksAndMessages(RESUME_TOKEN)
         snooze.onServiceConnected()
         engine.onConnected()
         publishState()
     }
 
-    fun onServiceDisconnected() {
+    fun onServiceDisconnected(service: AccessibilityService? = null) {
+        if (service == null || activeService?.get() === service) activeService = null
         engine.onDisconnected()
         publishState()
     }

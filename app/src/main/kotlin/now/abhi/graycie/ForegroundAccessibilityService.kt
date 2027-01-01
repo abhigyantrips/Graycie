@@ -43,7 +43,7 @@ class ForegroundAccessibilityService : AccessibilityService() {
             launcherApps.registerCallback(packagesChanged, handler)
             callbackRegistered = true
         }
-        controller.onServiceConnected()
+        controller.onServiceConnected(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -112,13 +112,13 @@ class ForegroundAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         cancelChecks()
-        controller.onServiceDisconnected()
+        controller.onServiceDisconnected(this)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         cancelChecks()
-        controller.onServiceDisconnected()
+        controller.onServiceDisconnected(this)
         if (callbackRegistered) launcherApps.unregisterCallback(packagesChanged)
         super.onDestroy()
     }

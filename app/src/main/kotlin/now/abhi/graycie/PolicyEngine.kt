@@ -130,6 +130,8 @@ class PolicyEngine(
 
     fun reportError(message: String) = save(state.copy(error = message))
 
+    fun clearError() = save(state.copy(error = null))
+
     fun completeResume() {
         save(state.copy(snoozedForPackage = null, lastRecognisedPackage = null,
             lastAppliedGrayscale = null, error = null))

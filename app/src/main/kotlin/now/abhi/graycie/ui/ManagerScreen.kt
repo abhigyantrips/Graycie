@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -168,6 +169,7 @@ fun ManagerScreen(
         toggleSnoozePackage = viewModel::toggleSnoozePackage,
         openSafely = viewModel::openSafely,
         resumeFromSnooze = viewModel::resumeFromSnooze,
+        fullStop = viewModel::fullStop,
         refresh = viewModel::onResume,
         refreshApps = viewModel::loadApps,
         openAccessibilitySettings = openAccessibilitySettings,
@@ -184,6 +186,7 @@ fun ManagerContent(
     toggleSnoozePackage: (String, Boolean) -> Boolean = { _, _ -> true },
     openSafely: (String) -> Unit = {},
     resumeFromSnooze: () -> Unit = {},
+    fullStop: () -> Boolean = { false },
     refresh: () -> Unit,
     refreshApps: () -> Unit,
     openAccessibilitySettings: () -> Unit,
@@ -313,6 +316,7 @@ fun ManagerContent(
                         )
                         Destination.SETUP -> SetupScreen(
                             manager = manager,
+                            busy = state.mutating,
                             error = state.transientError ?: manager.error,
                             onBack = { navigate(Destination.HOME) },
                             onCopy = {
@@ -322,6 +326,11 @@ fun ManagerContent(
                             },
                             onRefresh = refresh,
                             onOpenAccessibility = openAccessibilitySettings,
+                            onFullStop = {
+                                if (fullStop()) {
+                                    showMessage("Graycie stopped and Accessibility disabled.")
+                                }
+                            },
                         )
                     }
                 }
@@ -1035,11 +1044,13 @@ private fun SquircleSelector(checked: Boolean, enabled: Boolean, packageName: St
 @Composable
 private fun SetupScreen(
     manager: ManagerSnapshot,
+    busy: Boolean,
     error: String?,
     onBack: () -> Unit,
     onCopy: () -> Unit,
     onRefresh: () -> Unit,
     onOpenAccessibility: () -> Unit,
+    onFullStop: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().widthIn(max = 720.dp).testTag("setup-screen"),
@@ -1140,6 +1151,14 @@ private fun SetupScreen(
                 }
             }
         }
+        if (manager.canFullStop) {
+            item("full-stop") {
+                FullStopCard(
+                    busy = busy,
+                    onFullStop = onFullStop,
+                )
+            }
+        }
         item("privacy") {
             Column(
                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth()
@@ -1201,5 +1220,52 @@ private fun SetupStep(
         }
         Spacer(Modifier.height(16.dp))
         content()
+    }
+}
+
+@Composable
+private fun FullStopCard(
+    busy: Boolean,
+    onFullStop: () -> Unit,
+) {
+    val view = LocalView.current
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp)).background(GraycieSurface)
+            .border(1.dp, GraycieBorder, RoundedCornerShape(24.dp)).padding(18.dp)
+            .testTag("full-stop-card"),
+    ) {
+        Text("Full stop", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Restores your previous Color correction and disables Graycie’s Accessibility service. Graycie stays off until you enable Accessibility again.",
+            color = GraycieMuted,
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = {
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onFullStop()
+            },
+            enabled = !busy,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, GraycieError.copy(alpha = 0.35f)),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF4A2521),
+                contentColor = GraycieError,
+                disabledContainerColor = Color(0xFF4A2521).copy(alpha = 0.45f),
+                disabledContentColor = GraycieError.copy(alpha = 0.55f),
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+            modifier = Modifier.heightIn(min = 44.dp).testTag("full-stop"),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_tabler_x_filled),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text("Full Stop")
+        }
     }
 }

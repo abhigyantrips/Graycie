@@ -113,6 +113,21 @@ class ManagerScreenTest {
         compose.onNodeWithTag("setup-complete").assertDoesNotExist()
     }
 
+    @Test fun setupHidesFullStopWhenAlreadyStopped() {
+        setContent(snapshot(permission = false, service = false))
+        compose.onNodeWithTag("open-setup").performClick()
+        compose.onNodeWithTag("full-stop-card").assertDoesNotExist()
+    }
+
+    @Test fun setupFullStopTriggersActionAndShowsSnackbar() {
+        var stops = 0
+        setContent(snapshot(permission = true, service = true), fullStop = { stops++; true })
+        compose.onNodeWithTag("open-setup").performClick()
+        compose.onNodeWithTag("full-stop").performScrollTo().performClick()
+        assertEquals(1, stops)
+        compose.onNodeWithText("Graycie stopped and Accessibility disabled.").assertIsDisplayed()
+    }
+
     @Test fun exactPolicyLabelsMapToExistingPolicies() {
         var policy: Policy? = null
         setContent(snapshot(), setPolicy = { policy = it })
@@ -299,6 +314,7 @@ class ManagerScreenTest {
         toggleSnooze: (String, Boolean) -> Boolean = { _, _ -> true },
         openSafely: (String) -> Unit = {},
         resume: () -> Unit = {},
+        fullStop: () -> Boolean = { false },
     ) {
         compose.setContent {
             GraycieTheme {
@@ -306,7 +322,7 @@ class ManagerScreenTest {
                     state = ManagerUiState(snapshot, apps, loadingApps = false),
                     setQuery = {}, setEnabled = setEnabled, setPolicy = setPolicy,
                     togglePackage = toggle, toggleSnoozePackage = toggleSnooze,
-                    openSafely = openSafely, resumeFromSnooze = resume,
+                    openSafely = openSafely, resumeFromSnooze = resume, fullStop = fullStop,
                     refresh = {}, refreshApps = {}, openAccessibilitySettings = {},
                 )
             }

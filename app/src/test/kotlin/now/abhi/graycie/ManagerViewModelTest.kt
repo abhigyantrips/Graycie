@@ -50,6 +50,18 @@ class ManagerViewModelTest {
         assertEquals(1, source.resumes)
     }
 
+    @Test fun fullStopDelegatesToControllerAndChecksSnapshotError() = runTest(dispatcher) {
+        val viewModel = ManagerViewModel(source, { emptyList() }, dispatcher)
+        advanceUntilIdle()
+        assertTrue(viewModel.fullStop())
+        assertEquals(1, source.fullStops)
+        assertFalse(source.snapshots.value.serviceEnabled)
+
+        source.fullStopError = "Could not restore."
+        assertFalse(viewModel.fullStop())
+        assertEquals(2, source.fullStops)
+    }
+
     @Test fun loadingAndFilteringApps() = runTest(dispatcher) {
         val viewModel = ManagerViewModel(source, {
             listOf(app("Browser", "test.browser"), app("Camera", "test.camera"))
@@ -124,12 +136,26 @@ class ManagerViewModelTest {
         var failMutations = false
         var safeLaunch: String? = null
         var resumes = 0
+        var fullStops = 0
+        var fullStopError: String? = null
         override fun setEnabled(enabled: Boolean) = change { it.copy(managerEnabled = enabled) }
         override fun setPolicy(policy: Policy) = change { it.copy(policy = policy) }
         override fun setSelectedPackages(packages: Set<String>) = change { it.copy(selectedPackages = packages) }
         override fun setSnoozePackages(packages: Set<String>) = change { it.copy(snoozePackages = packages) }
         override fun openSafely(packageName: String) { safeLaunch = packageName }
         override fun resumeFromSnooze() { resumes++ }
+        override fun fullStop(): Boolean {
+            fullStops++
+            change {
+                it.copy(
+                    serviceEnabled = false,
+                    managerEnabled = false,
+                    snoozedForPackage = null,
+                    error = fullStopError,
+                )
+            }
+            return true
+        }
         override fun refreshPrerequisites() { refreshes++ }
         private fun change(block: (ManagerSnapshot) -> ManagerSnapshot) {
             if (failMutations) error("failure")

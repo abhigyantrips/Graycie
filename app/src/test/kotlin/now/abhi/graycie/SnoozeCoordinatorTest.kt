@@ -34,8 +34,14 @@ class SnoozeCoordinatorTest {
     private class Access(private val order: MutableList<String>) : AccessibilityComponentControl {
         var enabled = true
         var accepts = true
+        var throwSecurityOnDisable = false
         override fun enableOwnService(): Boolean { order += "enable"; if (accepts) enabled = true; return accepts }
-        override fun disableOwnService(): Boolean { order += "disable"; if (accepts) enabled = false; return accepts }
+        override fun disableOwnService(): Boolean {
+            if (throwSecurityOnDisable) throw SecurityException("missing permission")
+            order += "disable"
+            if (accepts) enabled = false
+            return accepts
+        }
         override fun isOwnServiceEnabled() = enabled
     }
     private class Launcher(private val order: MutableList<String>) : SnoozeAppLauncher {
@@ -177,6 +183,83 @@ class SnoozeCoordinatorTest {
         assertNull(engine.state.snoozedForPackage)
         assertEquals(1, notifications.cancels)
         assertFalse("enable" in order)
+    }
+
+    @Test fun fullStopRestoresColorDisablesAccessibilityAndRequiresExplicitReactivation() {
+        assertTrue(subject.fullStop())
+        assertEquals(listOf("color", "disable"), order)
+        assertFalse(access.enabled)
+        assertFalse(engine.state.managerEnabled)
+        assertFalse(engine.state.ownsColorCorrection)
+        assertNull(engine.state.snoozedForPackage)
+        assertNull(engine.state.error)
+        assertEquals(0, notifications.posts)
+        assertEquals(ManagerStatus.DISABLED, phases.last())
+
+        // Disconnect and later manual reconnect must neither repeat cleanup nor auto-enable management.
+        engine.onDisconnected()
+        assertEquals(1, color.releases)
+        assertFalse(subject.onServiceConnected())
+        engine.onConnected()
+        assertFalse(engine.state.managerEnabled)
+        assertEquals(1, color.releases)
+    }
+
+    @Test fun fullStopWhileManagerIsOffDisablesServiceWithoutTouchingColor() {
+        engine.setEnabled(false)
+        order.clear()
+        val releasesBeforeStop = color.releases
+
+        assertTrue(subject.fullStop())
+        assertEquals(listOf("disable"), order)
+        assertFalse(access.enabled)
+        assertEquals(releasesBeforeStop, color.releases)
+        assertFalse(engine.state.managerEnabled)
+        assertNull(engine.state.error)
+    }
+
+    @Test fun fullStopWhileSnoozedCancelsRecoveryWithoutReenablingAccessibility() {
+        subject.automatic("bank") { access.enabled = false }
+        order.clear()
+
+        assertTrue(subject.fullStop(serviceEnabled = false))
+        assertFalse(engine.state.managerEnabled)
+        assertNull(engine.state.snoozedForPackage)
+        assertEquals(1, notifications.cancels)
+        assertFalse("enable" in order)
+        assertFalse(access.enabled)
+    }
+
+    @Test fun fullStopFallsBackToDisableSelfWhenSecureSettingsCannotDisable() {
+        engine.setEnabled(false)
+        order.clear()
+        access.throwSecurityOnDisable = true
+        var selfDisabled = 0
+
+        assertTrue(subject.fullStop(serviceEnabled = true) { selfDisabled++; access.enabled = false })
+        assertEquals(1, selfDisabled)
+        assertFalse(access.enabled)
+        assertNull(engine.state.error)
+    }
+
+    @Test fun fullStopReportsErrorWhenAccessibilityCannotBeDisabled() {
+        access.accepts = false
+
+        assertFalse(subject.fullStop(serviceEnabled = true))
+        assertFalse(engine.state.managerEnabled)
+        assertEquals(1, color.releases)
+        assertEquals(SnoozeCoordinator.DISABLE_ACCESSIBILITY_ERROR, engine.state.error)
+        assertEquals(ManagerStatus.DISABLED, phases.last())
+    }
+
+    @Test fun fullStopKeepsColorRestoreErrorWhileStillDisablingAccessibility() {
+        color.cleanupWorks = false
+
+        assertTrue(subject.fullStop())
+        assertFalse(access.enabled)
+        assertFalse(engine.state.managerEnabled)
+        assertTrue(engine.state.ownsColorCorrection)
+        assertTrue(engine.state.error!!.contains("restore", ignoreCase = true))
     }
 
 }

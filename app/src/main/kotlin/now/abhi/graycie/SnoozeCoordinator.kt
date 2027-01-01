@@ -116,6 +116,61 @@ class SnoozeCoordinator(
         phaseChanged(ManagerStatus.DISABLED)
     }
 
+    /**
+     * Stops management, cancels any pending snooze recovery, restores saved Color correction,
+     * and disables Graycie's Accessibility service. Reactivation requires explicit user action.
+     */
+    fun fullStop(
+        serviceEnabled: Boolean = true,
+        disableSelf: (() -> Unit)? = null,
+    ): Boolean {
+        notifications.cancel()
+        engine.setEnabled(false)
+        val restoreError = if (engine.state.ownsColorCorrection) engine.state.error else null
+        if (restoreError == null && engine.state.error != null) engine.clearError()
+
+        var disabled = false
+        var disableError: String? = null
+        try {
+            val accepted = accessibility.disableOwnService()
+            val stillEnabled = accessibility.isOwnServiceEnabled()
+            disabled = accepted && !stillEnabled
+            if (!disabled) {
+                disableError = DISABLE_ACCESSIBILITY_ERROR
+            }
+        } catch (_: SecurityException) {
+            if (!serviceEnabled) {
+                disabled = true
+            } else {
+                disableError = MISSING_PERMISSION_DISABLE_ERROR
+            }
+        } catch (_: RuntimeException) {
+            if (!serviceEnabled) {
+                disabled = true
+            } else {
+                disableError = DISABLE_ACCESSIBILITY_ERROR
+            }
+        }
+
+        if (!disabled && disableSelf != null) {
+            runCatching { disableSelf() }.onSuccess {
+                disabled = true
+                disableError = null
+            }
+        }
+
+        if (disableError != null) {
+            val combined = if (restoreError != null && restoreError != disableError) {
+                "$restoreError $disableError"
+            } else {
+                disableError
+            }
+            engine.reportError(combined)
+        }
+        phaseChanged(ManagerStatus.DISABLED)
+        return disabled
+    }
+
     fun repostRecovery(): Boolean = engine.state.snoozedForPackage?.let(::postRecovery) ?: false
 
     private fun postRecovery(packageName: String): Boolean = runCatching {
@@ -148,5 +203,9 @@ class SnoozeCoordinator(
     companion object {
         const val NOTIFICATION_ERROR =
             "Recovery notifications are unavailable. Enable notifications before using Auto-snooze."
+        const val DISABLE_ACCESSIBILITY_ERROR =
+            "Accessibility could not be disabled. Disable Graycie in Accessibility settings."
+        const val MISSING_PERMISSION_DISABLE_ERROR =
+            "Secure settings permission is missing. Disable Graycie in Accessibility settings."
     }
 }
